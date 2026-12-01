@@ -95,6 +95,16 @@ class AddressBook(UserDict):
     def find(self, name):
         return self.data.get(name)
 
+    def search(self, query):
+        """Return records whose name or phone contains `query`
+        (case-insensitive)."""
+        query = query.lower()
+        return [
+            record for record in self.data.values()
+            if query in record.name.value.lower()
+            or any(query in phone.value for phone in record.phones)
+        ]
+
     def delete(self, name):
         if name not in self.data:
             raise KeyError(f"Contact {name} not found.")
@@ -253,6 +263,17 @@ def show_phone(args, book: AddressBook):
 
 
 @input_error
+def search_contacts(args, book: AddressBook):
+    if len(args) < 1:
+        raise ValueError("Usage: search [part of name or phone]")
+    query = " ".join(args)
+    found = book.search(query)
+    if not found:
+        return f"No contacts match '{query}'."
+    return "\n".join(str(record) for record in found)
+
+
+@input_error
 def show_all(args, book: AddressBook):
     return str(book)
 
@@ -332,6 +353,9 @@ def main():
 
         elif command == "phone":
             print(show_phone(args, book))
+
+        elif command == "search":
+            print(search_contacts(args, book))
 
         elif command == "all":
             print(show_all(args, book))
