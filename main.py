@@ -224,6 +224,24 @@ def change_contact(args, book: AddressBook):
 
 
 @input_error
+def remove_phone(args, book: AddressBook):
+    if len(args) < 2:
+        raise ValueError("Usage: remove-phone [name] [phone]")
+    name, phone, *_ = args
+    record = get_record(book, name)
+    record.remove_phone(phone)
+    return "Phone removed."
+
+
+@input_error
+def delete_contact(args, book: AddressBook):
+    if len(args) < 1:
+        raise ValueError("Usage: delete [name]")
+    book.delete(args[0])
+    return f"Contact {args[0]} deleted."
+
+
+@input_error
 def show_phone(args, book: AddressBook):
     if len(args) < 1:
         raise ValueError("Usage: phone [name]")
@@ -305,6 +323,12 @@ def main():
 
         elif command == "change":
             print(change_contact(args, book))
+
+        elif command == "remove-phone":
+            print(remove_phone(args, book))
+
+        elif command == "delete":
+            print(delete_contact(args, book))
 
         elif command == "phone":
             print(show_phone(args, book))
