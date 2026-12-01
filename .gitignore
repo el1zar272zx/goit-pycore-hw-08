@@ -1,3 +1,15 @@
+# Python
 __pycache__/
 *.pyc
+
+# Virtual environments and secrets
+venv/
+.venv/
+.env
+
+# IDE settings
+.idea/
+.vscode/
+
+# User data
 addressbook.pkl
