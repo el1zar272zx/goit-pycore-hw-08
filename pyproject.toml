@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "personal-assistant"
+version = "1.0.0"
+description = "Command line personal assistant: contacts and notes"
+readme = "README.md"
+requires-python = ">=3.9"
+
+[project.scripts]
+assistant = "personal_assistant.cli:main"
+
+[tool.setuptools]
+packages = ["personal_assistant"]
