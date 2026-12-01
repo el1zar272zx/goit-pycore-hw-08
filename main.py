@@ -261,9 +261,14 @@ def show_birthday(args, book: AddressBook):
 
 @input_error
 def birthdays(args, book: AddressBook):
-    upcoming = book.get_upcoming_birthdays()
+    days = 7
+    if args:
+        if not args[0].isdigit():
+            raise ValueError("Number of days must be a positive integer.")
+        days = int(args[0])
+    upcoming = book.get_upcoming_birthdays(days)
     if not upcoming:
-        return "No birthdays in the next 7 days."
+        return f"No birthdays in the next {days} days."
     lines = ["Upcoming birthdays:"]
     for item in upcoming:
         lines.append(f"{item['congratulation_date']}: {item['name']}")
