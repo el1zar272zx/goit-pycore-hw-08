@@ -1,11 +1,16 @@
+"""Assistant bot: a command line address book saved to disk with pickle."""
+
+from __future__ import annotations
+
 import pickle
 from collections import UserDict
-from datetime import datetime, date, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
-
+from typing import Callable
 
 DATE_FORMAT = "%d.%m.%Y"
 DATA_FILE = "addressbook.pkl"
+DEFAULT_BIRTHDAY_DAYS = 7
 
 
 # ---------------------------------------------------------------------------
@@ -13,59 +18,72 @@ DATA_FILE = "addressbook.pkl"
 # ---------------------------------------------------------------------------
 
 class Field:
-    def __init__(self, value):
+    """Base class for all record fields."""
+
+    def __init__(self, value) -> None:
         self.value = value
 
-    def __str__(self):
+    def __str__(self) -> str:
         return str(self.value)
 
 
 class Name(Field):
-    def __init__(self, value):
+    """Contact name: a non-empty string."""
+
+    def __init__(self, value: str) -> None:
         if not value or not value.strip():
             raise ValueError("Name cannot be empty.")
         super().__init__(value.strip())
 
 
 class Phone(Field):
-    def __init__(self, value):
+    """Phone number: exactly 10 digits."""
+
+    def __init__(self, value: str) -> None:
         if not (len(value) == 10 and value.isdigit()):
             raise ValueError("Phone number must contain exactly 10 digits.")
         super().__init__(value)
 
 
 class Birthday(Field):
-    def __init__(self, value):
+    """Birthday stored as `datetime.date` (input format DD.MM.YYYY)."""
+
+    def __init__(self, value: str) -> None:
         try:
             birthday_date = datetime.strptime(value, DATE_FORMAT).date()
         except ValueError:
-            raise ValueError("Invalid date format. Use DD.MM.YYYY")
+            raise ValueError("Invalid date format. Use DD.MM.YYYY") from None
         if birthday_date > date.today():
             raise ValueError("Birthday cannot be in the future.")
         super().__init__(birthday_date)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.value.strftime(DATE_FORMAT)
 
 
 class Record:
-    def __init__(self, name):
-        self.name = Name(name)
-        self.phones = []
-        self.birthday = None
+    """A contact: a name, a list of phones and an optional birthday."""
 
-    def add_phone(self, phone):
+    def __init__(self, name: str) -> None:
+        self.name = Name(name)
+        self.phones: list[Phone] = []
+        self.birthday: Birthday | None = None
+
+    def add_phone(self, phone: str) -> None:
+        """Add a phone; duplicates are not allowed."""
         if self.find_phone(phone):
             raise ValueError(f"Phone {phone} already exists for {self.name}.")
         self.phones.append(Phone(phone))
 
-    def remove_phone(self, phone):
+    def remove_phone(self, phone: str) -> None:
+        """Remove a phone or raise `ValueError` if it is not found."""
         phone_obj = self.find_phone(phone)
         if phone_obj is None:
             raise ValueError(f"Phone {phone} not found for {self.name}.")
         self.phones.remove(phone_obj)
 
-    def edit_phone(self, old_phone, new_phone):
+    def edit_phone(self, old_phone: str, new_phone: str) -> None:
+        """Replace `old_phone` with `new_phone` (the new one is validated)."""
         phone_obj = self.find_phone(old_phone)
         if phone_obj is None:
             raise ValueError(f"Phone {old_phone} not found for {self.name}.")
@@ -73,29 +91,36 @@ class Record:
         index = self.phones.index(phone_obj)
         self.phones[index] = new_phone_obj
 
-    def find_phone(self, phone):
+    def find_phone(self, phone: str) -> Phone | None:
+        """Return the `Phone` object with this number or `None`."""
         for phone_obj in self.phones:
             if phone_obj.value == phone:
                 return phone_obj
         return None
 
-    def add_birthday(self, birthday):
+    def add_birthday(self, birthday: str) -> None:
+        """Set (or replace) the birthday."""
         self.birthday = Birthday(birthday)
 
-    def __str__(self):
+    def __str__(self) -> str:
         phones = "; ".join(p.value for p in self.phones) or "no phones"
         birthday = str(self.birthday) if self.birthday else "not set"
-        return f"Contact name: {self.name.value}, phones: {phones}, birthday: {birthday}"
+        return (f"Contact name: {self.name.value}, phones: {phones}, "
+                f"birthday: {birthday}")
 
 
 class AddressBook(UserDict):
-    def add_record(self, record):
+    """Dictionary of `Record` objects keyed by contact name."""
+
+    def add_record(self, record: Record) -> None:
+        """Add a record (an existing name is overwritten)."""
         self.data[record.name.value] = record
 
-    def find(self, name):
+    def find(self, name: str) -> Record | None:
+        """Return the record with exactly this name or `None`."""
         return self.data.get(name)
 
-    def search(self, query):
+    def search(self, query: str) -> list[Record]:
         """Return records whose name or phone contains `query`
         (case-insensitive)."""
         query = query.lower()
@@ -105,12 +130,15 @@ class AddressBook(UserDict):
             or any(query in phone.value for phone in record.phones)
         ]
 
-    def delete(self, name):
+    def delete(self, name: str) -> None:
+        """Delete a record or raise `KeyError` if it is not found."""
         if name not in self.data:
             raise KeyError(f"Contact {name} not found.")
         del self.data[name]
 
-    def get_upcoming_birthdays(self, days=7):
+    def get_upcoming_birthdays(
+        self, days: int = DEFAULT_BIRTHDAY_DAYS
+    ) -> list[dict[str, str]]:
         """Return contacts to congratulate during the next `days` days
         (today included). Weekend birthdays are moved to Monday."""
         today = date.today()
@@ -121,12 +149,13 @@ class AddressBook(UserDict):
                 continue
 
             birthday = record.birthday.value
-            birthday_this_year = self._birthday_in_year(birthday, today.year)
-            if birthday_this_year < today:
-                birthday_this_year = self._birthday_in_year(birthday, today.year + 1)
+            next_birthday = self._birthday_in_year(birthday, today.year)
+            if next_birthday < today:
+                next_birthday = self._birthday_in_year(birthday,
+                                                       today.year + 1)
 
-            if (birthday_this_year - today).days < days:
-                congratulation_date = birthday_this_year
+            if (next_birthday - today).days < days:
+                congratulation_date = next_birthday
                 if congratulation_date.weekday() == 5:      # Saturday
                     congratulation_date += timedelta(days=2)
                 elif congratulation_date.weekday() == 6:    # Sunday
@@ -134,21 +163,23 @@ class AddressBook(UserDict):
 
                 upcoming.append({
                     "name": record.name.value,
-                    "congratulation_date": congratulation_date.strftime(DATE_FORMAT),
+                    "congratulation_date":
+                        congratulation_date.strftime(DATE_FORMAT),
                 })
 
-        upcoming.sort(key=lambda item: datetime.strptime(item["congratulation_date"], DATE_FORMAT))
+        upcoming.sort(key=lambda item: datetime.strptime(
+            item["congratulation_date"], DATE_FORMAT))
         return upcoming
 
     @staticmethod
-    def _birthday_in_year(birthday, year):
+    def _birthday_in_year(birthday: date, year: int) -> date:
+        """Birthday date in `year` (29 Feb -> 28 Feb in non-leap years)."""
         try:
             return birthday.replace(year=year)
         except ValueError:
-            # 29 February in a non-leap year -> 28 February
             return birthday.replace(year=year, day=28)
 
-    def __str__(self):
+    def __str__(self) -> str:
         if not self.data:
             return "Address book is empty."
         return "\n".join(str(record) for record in self.data.values())
@@ -158,26 +189,37 @@ class AddressBook(UserDict):
 # Serialization (pickle)
 # ---------------------------------------------------------------------------
 
-def save_data(book, filename=DATA_FILE):
-    with open(filename, "wb") as f:
-        pickle.dump(book, f)
+def save_data(book: AddressBook, filename: str = DATA_FILE) -> bool:
+    """Save the address book; return False (and warn) on a disk error."""
+    try:
+        with open(filename, "wb") as f:
+            pickle.dump(book, f)
+        return True
+    except OSError as error:
+        print(f"Warning: could not save data to {filename}: {error}")
+        return False
 
 
-def load_data(filename=DATA_FILE):
+def load_data(filename: str = DATA_FILE) -> AddressBook:
+    """Load the address book or return a new one if there is no data."""
     try:
         with open(filename, "rb") as f:
             return pickle.load(f)
     except (FileNotFoundError, EOFError, pickle.UnpicklingError):
-        return AddressBook()  # new address book if there is no saved data
+        return AddressBook()
 
 
 # ---------------------------------------------------------------------------
 # Bot helpers
 # ---------------------------------------------------------------------------
 
-def input_error(func):
+Handler = Callable[[list[str], AddressBook], str]
+
+
+def input_error(func: Handler) -> Handler:
+    """Turn expected errors into messages instead of crashing."""
     @wraps(func)
-    def inner(*args, **kwargs):
+    def inner(*args, **kwargs) -> str:
         try:
             return func(*args, **kwargs)
         except ValueError as e:
@@ -189,7 +231,8 @@ def input_error(func):
     return inner
 
 
-def parse_input(user_input):
+def parse_input(user_input: str) -> tuple[str, ...]:
+    """Split input into a lower-case command and its arguments."""
     parts = user_input.split()
     if not parts:
         return ("",)
@@ -197,7 +240,8 @@ def parse_input(user_input):
     return cmd.strip().lower(), *args
 
 
-def get_record(book, name):
+def get_record(book: AddressBook, name: str) -> Record:
+    """Return the record or raise `KeyError` with a clear message."""
     record = book.find(name)
     if record is None:
         raise KeyError(f"Contact '{name}' not found.")
@@ -206,10 +250,13 @@ def get_record(book, name):
 
 # ---------------------------------------------------------------------------
 # Command handlers
+# All handlers have the same signature (args, book) -> str, so some of
+# them do not use `args`; it is named `_args` there.
 # ---------------------------------------------------------------------------
 
 @input_error
-def add_contact(args, book: AddressBook):
+def add_contact(args: list[str], book: AddressBook) -> str:
+    """add [name] [phone]: add a contact or a phone to an existing one."""
     if len(args) < 2:
         raise ValueError("Usage: add [name] [phone]")
     name, phone, *_ = args
@@ -224,7 +271,8 @@ def add_contact(args, book: AddressBook):
 
 
 @input_error
-def change_contact(args, book: AddressBook):
+def change_contact(args: list[str], book: AddressBook) -> str:
+    """change [name] [old phone] [new phone]: change a phone."""
     if len(args) < 3:
         raise ValueError("Usage: change [name] [old phone] [new phone]")
     name, old_phone, new_phone, *_ = args
@@ -234,7 +282,8 @@ def change_contact(args, book: AddressBook):
 
 
 @input_error
-def remove_phone(args, book: AddressBook):
+def remove_phone(args: list[str], book: AddressBook) -> str:
+    """remove-phone [name] [phone]: remove a phone from a contact."""
     if len(args) < 2:
         raise ValueError("Usage: remove-phone [name] [phone]")
     name, phone, *_ = args
@@ -244,7 +293,8 @@ def remove_phone(args, book: AddressBook):
 
 
 @input_error
-def delete_contact(args, book: AddressBook):
+def delete_contact(args: list[str], book: AddressBook) -> str:
+    """delete [name]: delete a contact."""
     if len(args) < 1:
         raise ValueError("Usage: delete [name]")
     book.delete(args[0])
@@ -252,7 +302,8 @@ def delete_contact(args, book: AddressBook):
 
 
 @input_error
-def show_phone(args, book: AddressBook):
+def show_phone(args: list[str], book: AddressBook) -> str:
+    """phone [name]: show the contact's phones."""
     if len(args) < 1:
         raise ValueError("Usage: phone [name]")
     record = get_record(book, args[0])
@@ -263,7 +314,8 @@ def show_phone(args, book: AddressBook):
 
 
 @input_error
-def search_contacts(args, book: AddressBook):
+def search_contacts(args: list[str], book: AddressBook) -> str:
+    """search [text]: find contacts by part of the name or phone."""
     if len(args) < 1:
         raise ValueError("Usage: search [part of name or phone]")
     query = " ".join(args)
@@ -274,12 +326,14 @@ def search_contacts(args, book: AddressBook):
 
 
 @input_error
-def show_all(args, book: AddressBook):
+def show_all(_args: list[str], book: AddressBook) -> str:
+    """all: show all contacts."""
     return str(book)
 
 
 @input_error
-def add_birthday(args, book: AddressBook):
+def add_birthday(args: list[str], book: AddressBook) -> str:
+    """add-birthday [name] [DD.MM.YYYY]: set the contact's birthday."""
     if len(args) < 2:
         raise ValueError("Usage: add-birthday [name] [DD.MM.YYYY]")
     name, birthday, *_ = args
@@ -289,7 +343,8 @@ def add_birthday(args, book: AddressBook):
 
 
 @input_error
-def show_birthday(args, book: AddressBook):
+def show_birthday(args: list[str], book: AddressBook) -> str:
+    """show-birthday [name]: show the contact's birthday."""
     if len(args) < 1:
         raise ValueError("Usage: show-birthday [name]")
     record = get_record(book, args[0])
@@ -299,8 +354,9 @@ def show_birthday(args, book: AddressBook):
 
 
 @input_error
-def birthdays(args, book: AddressBook):
-    days = 7
+def birthdays(args: list[str], book: AddressBook) -> str:
+    """birthdays [days]: birthdays in the next `days` days (default 7)."""
+    days = DEFAULT_BIRTHDAY_DAYS
     if args:
         if not args[0].isdigit():
             raise ValueError("Number of days must be a positive integer.")
@@ -314,11 +370,26 @@ def birthdays(args, book: AddressBook):
     return "\n".join(lines)
 
 
+COMMANDS: dict[str, Handler] = {
+    "add": add_contact,
+    "change": change_contact,
+    "remove-phone": remove_phone,
+    "delete": delete_contact,
+    "phone": show_phone,
+    "search": search_contacts,
+    "all": show_all,
+    "add-birthday": add_birthday,
+    "show-birthday": show_birthday,
+    "birthdays": birthdays,
+}
+
+
 # ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
 
-def main():
+def main() -> None:
+    """Run the bot: load data, process commands, save data on exit."""
     book = load_data()
     print("Welcome to the assistant bot!")
     while True:
@@ -335,43 +406,12 @@ def main():
             save_data(book)
             print("Good bye!")
             break
-
         elif command == "hello":
             print("How can I help you?")
-
-        elif command == "add":
-            print(add_contact(args, book))
-
-        elif command == "change":
-            print(change_contact(args, book))
-
-        elif command == "remove-phone":
-            print(remove_phone(args, book))
-
-        elif command == "delete":
-            print(delete_contact(args, book))
-
-        elif command == "phone":
-            print(show_phone(args, book))
-
-        elif command == "search":
-            print(search_contacts(args, book))
-
-        elif command == "all":
-            print(show_all(args, book))
-
-        elif command == "add-birthday":
-            print(add_birthday(args, book))
-
-        elif command == "show-birthday":
-            print(show_birthday(args, book))
-
-        elif command == "birthdays":
-            print(birthdays(args, book))
-
+        elif command in COMMANDS:
+            print(COMMANDS[command](args, book))
         elif command == "":
             continue
-
         else:
             print("Invalid command.")
 
